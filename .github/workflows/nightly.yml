@@ -13,6 +13,7 @@ on:
       - main
     paths:
       - "app/**"
+      - "rust/**"
       - ".github/workflows/nightly.yml"
 
 permissions:
@@ -45,6 +46,24 @@ jobs:
 
       - name: Install Vulkan shader compiler
         run: sudo apt-get update && sudo apt-get install -y glslc
+
+      - name: Build Rust tokenizer
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          NDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/aarch64-linux-android26-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$NDK/armv7a-linux-androideabi26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK/x86_64-linux-android26-clang"
+          export CARGO_TARGET_I686_LINUX_ANDROID_LINKER="$NDK/i686-linux-android26-clang"
+          cd rust/harness-tokenizer
+          cargo test --quiet
+          for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android; do cargo build --release --target "$t"; done
+          cd ../..
+          for pair in "aarch64-linux-android:arm64-v8a" "armv7-linux-androideabi:armeabi-v7a" "x86_64-linux-android:x86_64" "i686-linux-android:x86"; do
+            t="${pair%%:*}"; abi="${pair##*:}"
+            mkdir -p "app/src/main/jniLibs/$abi"
+            cp "rust/harness-tokenizer/target/$t/release/libharness_tokenizer.so" "app/src/main/jniLibs/$abi/"
+          done
 
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace

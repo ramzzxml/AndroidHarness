@@ -287,7 +287,7 @@ private fun CodePreviewLine(line: LiveCodeLine, path: String, caret: (() -> Floa
     val dark = CodeTokenColors.isDarkSurface(scheme.surface)
     val highlighted = remember(line.text, path, dark, scheme.onSurface) {
         AnnotatedString.Builder(line.text).apply {
-            CodeTokenizer.tokenizeLine(CodeTokenizer.langFor(path.lowercase()), line.text).forEach { token ->
+            CodeTokenizer.tokenizeLineFast(CodeTokenizer.langFor(path.lowercase()), line.text).forEach { token ->
                 if (token.start >= 0 && token.end <= line.text.length) addStyle(
                     SpanStyle(color = CodeTokenColors.of(token.type, dark, scheme.onSurface)), token.start, token.end)
             }

@@ -820,7 +820,7 @@ private fun highlightedCode(
                 continue
             }
             val colored = buildAnnotatedString {
-                val tokens = CodeTokenizer.tokenizeLine(lang, line)
+                val tokens = CodeTokenizer.tokenizeLineFast(lang, line)
                 // Tokens cover only part of a line, so walk them in order and copy the
                 // gaps between them verbatim.
                 var cursor = 0

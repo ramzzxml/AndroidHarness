@@ -150,6 +150,22 @@ object CodeTokenizer {
         else -> null
     }
 
+    /** Stable id for the singleton language configs, used by the Rust bridge; null for copies. */
+    internal fun rustLangId(lang: LangConfig): String? = when {
+        lang === KotlinLang -> "kotlin"
+        lang === PythonLang -> "python"
+        lang === JsTsLang -> "jsts"
+        lang === HtmlXmlLang -> "html"
+        lang === JsonLang -> "json"
+        lang === CssLang -> "css"
+        lang === ShellLang -> "shell"
+        else -> null
+    }
+
+    /** Rust tokenizer when the JNI library is present, Kotlin parser otherwise. */
+    internal fun tokenizeLineFast(lang: LangConfig, line: String): List<Token> =
+        RustCodeTokenizer.tokenizeLine(lang, line) ?: tokenizeLine(lang, line)
+
     /** Tokenizes a single line based on syntax mode. */
     fun tokenizeLine(lang: LangConfig, line: String): List<Token> {
         if (line.isBlank()) return emptyList()

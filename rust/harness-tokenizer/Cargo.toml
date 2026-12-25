@@ -1,0 +1,17 @@
+[package]
+name = "harness_tokenizer"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "harness_tokenizer"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+
+[profile.release]
+lto = true
+opt-level = "z"
+strip = true
+panic = "abort"
