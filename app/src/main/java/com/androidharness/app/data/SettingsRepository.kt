@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
@@ -539,190 +540,193 @@ class SettingsRepository(private val context: Context) {
         context.settingsStore.edit { it[Keys.DONATION_NOTICE_DISMISSED] = dismissed }
     }
 
-    private val decodedSettings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
-        AppSettings(
-            permissionMode = prefs[Keys.PERMISSION_MODE]
-                ?.let { runCatching { PermissionMode.valueOf(it) }.getOrNull() }
-                ?: PermissionMode.CONFIRM_RISKY,
-            subagentFullAccess = prefs[Keys.SUBAGENT_FULL_ACCESS] ?: true,
-            backgroundSubagents = prefs[Keys.BACKGROUND_SUBAGENTS] ?: false,
-            subagentCompletionNotifications = prefs[Keys.SUBAGENT_COMPLETION_NOTIFICATIONS] ?: true,
-            themeMode = prefs[Keys.THEME_MODE]
-                ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-                ?: ThemeMode.SYSTEM,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
-            colorPalette = ThemePalette.fromStored(prefs[Keys.COLOR_PALETTE]),
-            customPalettes = runCatching { kotlinx.serialization.json.Json.decodeFromString<List<CustomThemePalette>>(prefs[Keys.CUSTOM_PALETTES] ?: "[]") }.getOrDefault(emptyList()),
-            customSections = CustomSettingsSections.decode(prefs[Keys.CUSTOM_SECTIONS]),
-            activeCustomPaletteId = prefs[Keys.ACTIVE_CUSTOM_PALETTE],
-            harnessCanvas = runCatching { kotlinx.serialization.json.Json.decodeFromString<HarnessCanvasSettings>(prefs[Keys.HARNESS_CANVAS] ?: "{}") }.getOrDefault(HarnessCanvasSettings()),
-            harnessGlassEnabled = prefs[Keys.HARNESS_GLASS_ENABLED] ?: false,
-            harnessLiquidGlass = prefs[Keys.HARNESS_LIQUID_GLASS] ?: false,
-            harnessGlassTransparency = (prefs[Keys.HARNESS_GLASS_TRANSPARENCY] ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f },
-            motionBlurEnabled = prefs[Keys.MOTION_BLUR_ENABLED] ?: false,
-            motionBlurIntensity = (prefs[Keys.MOTION_BLUR_INTENSITY] ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f },
-            progressBarStyle = ProgressBarStyle.entries.firstOrNull { it.name == prefs[Keys.PROGRESS_BAR_STYLE] }
-                ?: ProgressBarStyle.SQUIGGLY,
-            chatLayout = ChatLayoutStyle(
-                density = ChatDensity.entries.firstOrNull { it.name == prefs[Keys.CHAT_DENSITY] } ?: ChatDensity.DEFAULT,
-                lineSpacing = ChatLayoutStyle.clampLineSpacing(prefs[Keys.CHAT_LINE_SPACING]),
-                sideMargin = ChatLayoutStyle.clampSideMargin(prefs[Keys.CHAT_SIDE_MARGIN]),
-            ),
-            workspaceLayout = WorkspaceLayoutMode.fromStored(prefs[Keys.WORKSPACE_LAYOUT])
-                ?: WorkspaceLayoutMode.AUTO,
-            editorWordWrap = prefs[Keys.EDITOR_WORD_WRAP] ?: false,
-            editorMatchCase = prefs[Keys.EDITOR_MATCH_CASE] ?: false,
-            editorRegexSearch = prefs[Keys.EDITOR_REGEX_SEARCH] ?: false,
-            activeProviderId = prefs[Keys.ACTIVE_PROVIDER] ?: com.androidharness.app.llm.HarnessProvider.ID,
-            providerOrder = ProviderListPreferences.decodeOrder(prefs[Keys.PROVIDER_ORDER]),
-            disabledProviderIds = prefs[Keys.DISABLED_PROVIDERS] ?: emptySet(),
-            fallbackPolicy = com.androidharness.app.llm.FallbackPolicy.decode(prefs[Keys.FALLBACK_POLICY]),
-            thinkingLevel = prefs[Keys.THINKING_LEVEL]
-                ?.let { runCatching { ThinkingLevel.valueOf(it) }.getOrNull() }
-                ?: ThinkingLevel.OFF,
-            reasoningConfigs = decodeReasoningConfigs(prefs[Keys.REASONING_CONFIGS]),
-            customThinkingLevels = decodeCustomLevels(prefs[Keys.CUSTOM_THINKING_LEVELS]),
-            maxContextTokens = prefs[Keys.MAX_CONTEXT] ?: AppSettings.DEFAULT_MAX_CONTEXT,
-            autoCompactTokens = prefs[Keys.AUTO_COMPACT] ?: 0,
-            resumePrompt = prefs[Keys.RESUME_PROMPT].orEmpty(),
-            maxOutputTokens = prefs[Keys.MAX_OUTPUT] ?: AppSettings.DEFAULT_MAX_OUTPUT,
-            maxIterations = prefs[Keys.MAX_ITERATIONS] ?: AppSettings.DEFAULT_MAX_ITERATIONS,
-            runInBackground = prefs[Keys.RUN_IN_BACKGROUND] ?: true,
-            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-            skipMissedAutomations = prefs[Keys.SKIP_MISSED_AUTOMATIONS] ?: false,
-            automationQuietHours = prefs[Keys.AUTOMATION_QUIET_HOURS] ?: false,
-            automationQuietStart = (prefs[Keys.AUTOMATION_QUIET_START] ?: AppSettings.DEFAULT_QUIET_START).coerceIn(0, 1439),
-            automationQuietEnd = (prefs[Keys.AUTOMATION_QUIET_END] ?: AppSettings.DEFAULT_QUIET_END).coerceIn(0, 1439),
-            keepAlive = prefs[Keys.KEEP_ALIVE] ?: true,
-            liveUpdatesEnabled = prefs[Keys.LIVE_UPDATES_ENABLED] ?: true,
-            pinnedSessions = prefs[Keys.PINNED] ?: emptySet(),
-            archivedSessions = prefs[Keys.ARCHIVED] ?: emptySet(),
-            sidebarProjects = prefs[Keys.SIDEBAR_PROJECTS] ?: false,
-            pinnedProjects = prefs[Keys.PINNED_PROJECTS] ?: emptySet(),
-            archivedProjects = prefs[Keys.ARCHIVED_PROJECTS] ?: emptySet(),
-            onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
-            activeModel = prefs[Keys.ACTIVE_MODEL],
-            sameModelAcrossChats = prefs[Keys.SAME_MODEL_ACROSS_CHATS] ?: true,
-            disabledSkills = prefs[Keys.DISABLED_SKILLS] ?: emptySet(),
-            webSearchProvider = prefs[Keys.WEB_SEARCH_PROVIDER]
-                ?.takeIf { it in WEB_SEARCH_PROVIDERS }
-                ?: "keyless",
-            disabledSearchProviders = prefs[Keys.DISABLED_SEARCH_PROVIDERS].orEmpty().filterTo(HashSet()) { it in WEB_SEARCH_PROVIDERS },
-            allowScreenshots = prefs[Keys.ALLOW_SCREENSHOTS] ?: true,
-            planningModelsEnabled = prefs[Keys.PLANNING_MODELS_ENABLED] ?: false,
-            planningProviderId = prefs[Keys.PLANNING_PROVIDER],
-            planningModel = prefs[Keys.PLANNING_MODEL],
-            executionProviderId = prefs[Keys.EXECUTION_PROVIDER],
-            executionModel = prefs[Keys.EXECUTION_MODEL],
-            subagentProviderId = prefs[Keys.SUBAGENT_PROVIDER],
-            subagentModel = prefs[Keys.SUBAGENT_MODEL],
-            promptImproveEnabled = prefs[Keys.PROMPT_IMPROVE_ENABLED] ?: true,
-            promptImproveProviderId = prefs[Keys.PROMPT_IMPROVE_PROVIDER]?.ifBlank { null },
-            promptImproveModel = prefs[Keys.PROMPT_IMPROVE_MODEL]?.ifBlank { null },
-            promptImproveStyle = prefs[Keys.PROMPT_IMPROVE_STYLE]?.let { name ->
-                runCatching { PromptImproveStyle.valueOf(name) }.getOrNull()
-            } ?: PromptImproveStyle.BALANCED,
-            promptImproveInstructions = prefs[Keys.PROMPT_IMPROVE_INSTRUCTIONS].orEmpty(),
-            promptImproveReplaceInstructions = prefs[Keys.PROMPT_IMPROVE_REPLACE_INSTRUCTIONS] ?: false,
-            planningModelsPromoSeen = prefs[Keys.PLANNING_PROMO_SEEN] ?: false,
-            forkPromoSeen = prefs[Keys.FORK_PROMO_SEEN] ?: false,
-            biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK_ENABLED] ?: false,
-            biometricLockTimeoutMinutes = prefs[Keys.BIOMETRIC_LOCK_TIMEOUT] ?: 0,
-            voiceEngine = prefs[Keys.VOICE_ENGINE] ?: AppSettings.VOICE_ENGINE_INBUILT,
-            groqWhisperModel = prefs[Keys.GROQ_WHISPER_MODEL] ?: AppSettings.GROQ_MODEL_WHISPER_V3,
-            ttsEngine = prefs[Keys.TTS_ENGINE] ?: AppSettings.TTS_ENGINE_SYSTEM,
-            ttsGroqModel = prefs[Keys.TTS_GROQ_MODEL] ?: AppSettings.DEFAULT_TTS_GROQ_MODEL,
-            ttsGroqVoice = prefs[Keys.TTS_GROQ_VOICE] ?: AppSettings.DEFAULT_TTS_GROQ_VOICE,
-            voiceSelections = decodeVoiceSelections(prefs[Keys.VOICE_SELECTIONS]),
-            ttsSystemVoice = prefs[Keys.TTS_SYSTEM_VOICE]?.ifBlank { null },
-            ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1f,
-            ttsAlwaysSpeak = prefs[Keys.TTS_ALWAYS_SPEAK] ?: false,
-            voicePromoSeen = prefs[Keys.VOICE_PROMO_SEEN] ?: false,
-            showMicButton = prefs[Keys.SHOW_MIC_BUTTON] ?: true,
-            voiceAutoSend = prefs[Keys.VOICE_AUTO_SEND] ?: false,
-            assistantVoiceFirst = prefs[Keys.ASSISTANT_VOICE_FIRST] ?: false,
-            assistantThinking = prefs[Keys.ASSISTANT_THINKING]
-                ?.let { runCatching { ThinkingLevel.valueOf(it) }.getOrNull() }
-                ?: ThinkingLevel.LOW,
-            assistantSpeakReplies = prefs[Keys.ASSISTANT_SPEAK_REPLIES] ?: true,
-            assistantProviderId = prefs[Keys.ASSISTANT_PROVIDER],
-            assistantModel = prefs[Keys.ASSISTANT_MODEL],
-            voiceAutoSendShowInPlus = prefs[Keys.VOICE_AUTO_SEND_SHOW_IN_PLUS] ?: true,
-            voiceAutoSendTimeoutMs = (prefs[Keys.VOICE_AUTO_SEND_TIMEOUT_MS] ?: prefs[Keys.VOICE_AUTO_SEND_TIMEOUT_SECONDS]?.let { it * 1000 } ?: 2000).coerceIn(1000, 5000),
-            liveMode = liveModeFrom(prefs[Keys.LIVE_MODE]),
-            resumeLastChat = prefs[Keys.RESUME_LAST_CHAT] ?: true,
-            startScreen = StartScreen.fromStored(prefs[Keys.START_SCREEN]),
-            chatStart = ChatStartMode.fromStored(prefs[Keys.CHAT_START]),
-            chatSearchCodeChats = prefs[Keys.CHAT_SEARCH_CODE_CHATS] ?: true,
-            codeSearchChatChats = prefs[Keys.CODE_SEARCH_CHAT_CHATS] ?: true,
-            chatKeepThinkingCollapsed = prefs[Keys.CHAT_KEEP_THINKING_COLLAPSED] ?: true,
-            chatRemindersEnabled = prefs[Keys.CHAT_REMINDERS_ENABLED] ?: true,
-            readImageText = prefs[Keys.READ_IMAGE_TEXT] ?: true,
-            rumbleEnabled = prefs[Keys.RUMBLE_ENABLED] ?: true,
-            rumbleStrength = (prefs[Keys.RUMBLE_STRENGTH] ?: RUMBLE_DEFAULT_STRENGTH).coerceIn(0, 100),
-            rumbleSmoothness = (prefs[Keys.RUMBLE_SMOOTHNESS] ?: RUMBLE_DEFAULT_SMOOTHNESS).coerceIn(0, 100),
-            rumbleEngine = prefs[Keys.RUMBLE_ENGINE]?.let { runCatching { RumbleEngine.valueOf(it) }.getOrNull() } ?: RumbleEngine.AUTO,
-            rumbleInChat = prefs[Keys.RUMBLE_IN_CHAT] ?: true,
-            rumbleInCode = prefs[Keys.RUMBLE_IN_CODE] ?: true,
-            rumbleFlow = prefs[Keys.RUMBLE_FLOW] ?: true,
-            rumbleSpacingMs = (prefs[Keys.RUMBLE_SPACING] ?: RUMBLE_DEFAULT_SPACING_MS).coerceIn(RUMBLE_MIN_SPACING_MS, RUMBLE_MAX_SPACING_MS),
-            rumbleSkipOnBatterySaver = prefs[Keys.RUMBLE_BATTERY_SAVER] ?: true,
-            rumbleCues = decodeRumbleCues(prefs[Keys.RUMBLE_CUES]),
-            rumbleCombo = (prefs[Keys.RUMBLE_COMBO] ?: RUMBLE_DEFAULT_COMBO).coerceIn(0, RUMBLE_COMBO_COUNT - 1),
-            chatInstructions = prefs[Keys.CHAT_INSTRUCTIONS].orEmpty(),
-            chatAgents = ChatAgentProfile.decodeList(prefs[Keys.CHAT_AGENTS]),
-            chatImageFrequency = prefs[Keys.CHAT_IMAGE_FREQUENCY]?.let {
-                runCatching { ImageFrequency.valueOf(it) }.getOrNull()
-            } ?: ImageFrequency.DEFAULT,
-            codeStart = prefs[Keys.CODE_START]?.let { CodeStartMode.fromStored(it) }
-                ?: if (prefs[Keys.RESUME_LAST_CHAT] ?: true) CodeStartMode.LAST_CODE else CodeStartMode.NEW_CODE,
-            searchDepth = SearchDepth.fromStored(prefs[Keys.SEARCH_DEPTH]),
-            steeringMode = SteeringMode.fromStored(prefs[Keys.STEERING_MODE]),
-            runTipsEnabled = prefs[Keys.RUN_TIPS_ENABLED] ?: true,
-            agentSettingsAccess = AgentSettingsAccess.fromStored(prefs[Keys.AGENT_SETTINGS_ACCESS]),
-            runTipCursor = prefs[Keys.RUN_TIP_CURSOR] ?: 0,
-            chatMemoryEnabled = prefs[Keys.CHAT_MEMORY_ENABLED] ?: true,
-            codeMemoryEnabled = prefs[Keys.CODE_MEMORY_ENABLED] ?: true,
-            chatRecallCodeMemory = prefs[Keys.CHAT_RECALL_CODE_MEMORY] ?: false,
-            codeRecallChatMemory = prefs[Keys.CODE_RECALL_CHAT_MEMORY] ?: false,
-            memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
-            memoryEntryUnlimited = prefs[Keys.MEMORY_ENTRY_UNLIMITED] ?: false,
-            memoryEntryMaxChars = prefs[Keys.MEMORY_ENTRY_MAX_CHARS]?.takeIf { it > 0 } ?: MemoryText.DEFAULT_MAX_ENTRY_CHARS,
-            lastConversationKind = ConversationKind.entries.firstOrNull { it.name == prefs[Keys.LAST_CONVERSATION_KIND] } ?: ConversationKind.CODE,
-            showLiveCode = prefs[Keys.SHOW_LIVE_CODE] ?: true,
-            autoContinueQuestions = prefs[Keys.AUTO_CONTINUE_QUESTIONS] ?: true,
-            showTodoList = prefs[Keys.SHOW_TODO_LIST] ?: true,
-            subagentsEnabled = prefs[Keys.SUBAGENTS_ENABLED] ?: true,
-            storageAccessCards = prefs[Keys.STORAGE_ACCESS_CARDS] ?: true,
-            streamStallTimeoutSeconds = prefs[Keys.STREAM_STALL_TIMEOUT_SECONDS]
-                ?: com.androidharness.app.agent.StreamRetrier.DEFAULT_STALL_TIMEOUT_SECONDS,
-            streamFileWritesAsText = prefs[Keys.STREAM_FILE_WRITES_AS_TEXT] ?: true,
-            deferTools = prefs[Keys.DEFER_TOOLS] ?: true,
-            componentsOnDemand = prefs[Keys.COMPONENTS_ON_DEMAND] ?: true,
-            bufferedToolCallModels = prefs[Keys.BUFFERED_TOOL_CALL_MODELS] ?: emptySet(),
-            fileBlockDeclinedModels = prefs[Keys.FILE_BLOCK_DECLINED_MODELS] ?: emptySet(),
-            learnedContextLimits = decodeContextLimits(prefs[Keys.LEARNED_CONTEXT_LIMITS]),
-            lastActiveSessionId = prefs[Keys.LAST_ACTIVE_SESSION],
-            repoMapEnabled = prefs[Keys.REPO_MAP_ENABLED] ?: true,
-            localModelAgentContext = prefs[Keys.LOCAL_MODEL_AGENT_CONTEXT] ?: false,
-            localModelExperimental = prefs[Keys.LOCAL_MODEL_EXPERIMENTAL] ?: false,
-            cavemanInstalled = prefs[Keys.CAVEMAN_INSTALLED] ?: false,
-            cavemanIntensity = prefs[Keys.CAVEMAN_INTENSITY]?.let {
-                runCatching { com.androidharness.app.caveman.CavemanIntensity.valueOf(it) }.getOrNull()
-            } ?: com.androidharness.app.caveman.CavemanIntensity.OFF,
-            cavemanWenyan = prefs[Keys.CAVEMAN_WENYAN] ?: false,
-            debugConsoleEnabled = prefs[Keys.DEBUG_CONSOLE_ENABLED] ?: false,
-            debugConsoleBodies = prefs[Keys.DEBUG_CONSOLE_BODIES] ?: false,
-            debugConsolePersist = prefs[Keys.DEBUG_CONSOLE_PERSIST] ?: false,
-            debugConsoleConsent = prefs[Keys.DEBUG_CONSOLE_CONSENT] ?: false,
-        )
-    }.distinctUntilChanged().onEach { latest = it }
-
     /**
-     * One shared decode for every collector: dozens of screens observe settings, and each
-     * cold collect re-parsed the whole map (JSON sections, palettes, canvas) on its collector
-     * dispatcher. WhileSubscribed restarts the upstream 5s after the last collector leaves.
+     * Shared upstream for all collectors, started from DataStore's own dispatcher rather than
+     * the first collector's dispatcher (which was Main for every UI screen), so the ~100-key
+     * map + JSON decode never runs on the UI thread.
      */
+    private val decodedSettings: Flow<AppSettings> = context.settingsStore.data
+        .flowOn(Dispatchers.Default)
+        .map { prefs ->
+            AppSettings(
+                    permissionMode = prefs[Keys.PERMISSION_MODE]
+                    ?.let { runCatching { PermissionMode.valueOf(it) }.getOrNull() }
+                    ?: PermissionMode.CONFIRM_RISKY,
+                subagentFullAccess = prefs[Keys.SUBAGENT_FULL_ACCESS] ?: true,
+                backgroundSubagents = prefs[Keys.BACKGROUND_SUBAGENTS] ?: false,
+                subagentCompletionNotifications = prefs[Keys.SUBAGENT_COMPLETION_NOTIFICATIONS] ?: true,
+                themeMode = prefs[Keys.THEME_MODE]
+                    ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                    ?: ThemeMode.SYSTEM,
+                dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+                colorPalette = ThemePalette.fromStored(prefs[Keys.COLOR_PALETTE]),
+                customPalettes = runCatching { kotlinx.serialization.json.Json.decodeFromString<List<CustomThemePalette>>(prefs[Keys.CUSTOM_PALETTES] ?: "[]") }.getOrDefault(emptyList()),
+                customSections = CustomSettingsSections.decode(prefs[Keys.CUSTOM_SECTIONS]),
+                activeCustomPaletteId = prefs[Keys.ACTIVE_CUSTOM_PALETTE],
+                harnessCanvas = runCatching { kotlinx.serialization.json.Json.decodeFromString<HarnessCanvasSettings>(prefs[Keys.HARNESS_CANVAS] ?: "{}") }.getOrDefault(HarnessCanvasSettings()),
+                harnessGlassEnabled = prefs[Keys.HARNESS_GLASS_ENABLED] ?: false,
+                harnessLiquidGlass = prefs[Keys.HARNESS_LIQUID_GLASS] ?: false,
+                harnessGlassTransparency = (prefs[Keys.HARNESS_GLASS_TRANSPARENCY] ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f },
+                motionBlurEnabled = prefs[Keys.MOTION_BLUR_ENABLED] ?: false,
+                motionBlurIntensity = (prefs[Keys.MOTION_BLUR_INTENSITY] ?: .5f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else .5f },
+                progressBarStyle = ProgressBarStyle.entries.firstOrNull { it.name == prefs[Keys.PROGRESS_BAR_STYLE] }
+                    ?: ProgressBarStyle.SQUIGGLY,
+                chatLayout = ChatLayoutStyle(
+                    density = ChatDensity.entries.firstOrNull { it.name == prefs[Keys.CHAT_DENSITY] } ?: ChatDensity.DEFAULT,
+                    lineSpacing = ChatLayoutStyle.clampLineSpacing(prefs[Keys.CHAT_LINE_SPACING]),
+                    sideMargin = ChatLayoutStyle.clampSideMargin(prefs[Keys.CHAT_SIDE_MARGIN]),
+                ),
+                workspaceLayout = WorkspaceLayoutMode.fromStored(prefs[Keys.WORKSPACE_LAYOUT])
+                    ?: WorkspaceLayoutMode.AUTO,
+                editorWordWrap = prefs[Keys.EDITOR_WORD_WRAP] ?: false,
+                editorMatchCase = prefs[Keys.EDITOR_MATCH_CASE] ?: false,
+                editorRegexSearch = prefs[Keys.EDITOR_REGEX_SEARCH] ?: false,
+                activeProviderId = prefs[Keys.ACTIVE_PROVIDER] ?: com.androidharness.app.llm.HarnessProvider.ID,
+                providerOrder = ProviderListPreferences.decodeOrder(prefs[Keys.PROVIDER_ORDER]),
+                disabledProviderIds = prefs[Keys.DISABLED_PROVIDERS] ?: emptySet(),
+                fallbackPolicy = com.androidharness.app.llm.FallbackPolicy.decode(prefs[Keys.FALLBACK_POLICY]),
+                thinkingLevel = prefs[Keys.THINKING_LEVEL]
+                    ?.let { runCatching { ThinkingLevel.valueOf(it) }.getOrNull() }
+                    ?: ThinkingLevel.OFF,
+                reasoningConfigs = decodeReasoningConfigs(prefs[Keys.REASONING_CONFIGS]),
+                customThinkingLevels = decodeCustomLevels(prefs[Keys.CUSTOM_THINKING_LEVELS]),
+                maxContextTokens = prefs[Keys.MAX_CONTEXT] ?: AppSettings.DEFAULT_MAX_CONTEXT,
+                autoCompactTokens = prefs[Keys.AUTO_COMPACT] ?: 0,
+                resumePrompt = prefs[Keys.RESUME_PROMPT].orEmpty(),
+                maxOutputTokens = prefs[Keys.MAX_OUTPUT] ?: AppSettings.DEFAULT_MAX_OUTPUT,
+                maxIterations = prefs[Keys.MAX_ITERATIONS] ?: AppSettings.DEFAULT_MAX_ITERATIONS,
+                runInBackground = prefs[Keys.RUN_IN_BACKGROUND] ?: true,
+                notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+                skipMissedAutomations = prefs[Keys.SKIP_MISSED_AUTOMATIONS] ?: false,
+                automationQuietHours = prefs[Keys.AUTOMATION_QUIET_HOURS] ?: false,
+                automationQuietStart = (prefs[Keys.AUTOMATION_QUIET_START] ?: AppSettings.DEFAULT_QUIET_START).coerceIn(0, 1439),
+                automationQuietEnd = (prefs[Keys.AUTOMATION_QUIET_END] ?: AppSettings.DEFAULT_QUIET_END).coerceIn(0, 1439),
+                keepAlive = prefs[Keys.KEEP_ALIVE] ?: true,
+                liveUpdatesEnabled = prefs[Keys.LIVE_UPDATES_ENABLED] ?: true,
+                pinnedSessions = prefs[Keys.PINNED] ?: emptySet(),
+                archivedSessions = prefs[Keys.ARCHIVED] ?: emptySet(),
+                sidebarProjects = prefs[Keys.SIDEBAR_PROJECTS] ?: false,
+                pinnedProjects = prefs[Keys.PINNED_PROJECTS] ?: emptySet(),
+                archivedProjects = prefs[Keys.ARCHIVED_PROJECTS] ?: emptySet(),
+                onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
+                activeModel = prefs[Keys.ACTIVE_MODEL],
+                sameModelAcrossChats = prefs[Keys.SAME_MODEL_ACROSS_CHATS] ?: true,
+                disabledSkills = prefs[Keys.DISABLED_SKILLS] ?: emptySet(),
+                webSearchProvider = prefs[Keys.WEB_SEARCH_PROVIDER]
+                    ?.takeIf { it in WEB_SEARCH_PROVIDERS }
+                    ?: "keyless",
+                disabledSearchProviders = prefs[Keys.DISABLED_SEARCH_PROVIDERS].orEmpty().filterTo(HashSet()) { it in WEB_SEARCH_PROVIDERS },
+                allowScreenshots = prefs[Keys.ALLOW_SCREENSHOTS] ?: true,
+                planningModelsEnabled = prefs[Keys.PLANNING_MODELS_ENABLED] ?: false,
+                planningProviderId = prefs[Keys.PLANNING_PROVIDER],
+                planningModel = prefs[Keys.PLANNING_MODEL],
+                executionProviderId = prefs[Keys.EXECUTION_PROVIDER],
+                executionModel = prefs[Keys.EXECUTION_MODEL],
+                subagentProviderId = prefs[Keys.SUBAGENT_PROVIDER],
+                subagentModel = prefs[Keys.SUBAGENT_MODEL],
+                promptImproveEnabled = prefs[Keys.PROMPT_IMPROVE_ENABLED] ?: true,
+                promptImproveProviderId = prefs[Keys.PROMPT_IMPROVE_PROVIDER]?.ifBlank { null },
+                promptImproveModel = prefs[Keys.PROMPT_IMPROVE_MODEL]?.ifBlank { null },
+                promptImproveStyle = prefs[Keys.PROMPT_IMPROVE_STYLE]?.let { name ->
+                    runCatching { PromptImproveStyle.valueOf(name) }.getOrNull()
+                } ?: PromptImproveStyle.BALANCED,
+                promptImproveInstructions = prefs[Keys.PROMPT_IMPROVE_INSTRUCTIONS].orEmpty(),
+                promptImproveReplaceInstructions = prefs[Keys.PROMPT_IMPROVE_REPLACE_INSTRUCTIONS] ?: false,
+                planningModelsPromoSeen = prefs[Keys.PLANNING_PROMO_SEEN] ?: false,
+                forkPromoSeen = prefs[Keys.FORK_PROMO_SEEN] ?: false,
+                biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK_ENABLED] ?: false,
+                biometricLockTimeoutMinutes = prefs[Keys.BIOMETRIC_LOCK_TIMEOUT] ?: 0,
+                voiceEngine = prefs[Keys.VOICE_ENGINE] ?: AppSettings.VOICE_ENGINE_INBUILT,
+                groqWhisperModel = prefs[Keys.GROQ_WHISPER_MODEL] ?: AppSettings.GROQ_MODEL_WHISPER_V3,
+                ttsEngine = prefs[Keys.TTS_ENGINE] ?: AppSettings.TTS_ENGINE_SYSTEM,
+                ttsGroqModel = prefs[Keys.TTS_GROQ_MODEL] ?: AppSettings.DEFAULT_TTS_GROQ_MODEL,
+                ttsGroqVoice = prefs[Keys.TTS_GROQ_VOICE] ?: AppSettings.DEFAULT_TTS_GROQ_VOICE,
+                voiceSelections = decodeVoiceSelections(prefs[Keys.VOICE_SELECTIONS]),
+                ttsSystemVoice = prefs[Keys.TTS_SYSTEM_VOICE]?.ifBlank { null },
+                ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1f,
+                ttsAlwaysSpeak = prefs[Keys.TTS_ALWAYS_SPEAK] ?: false,
+                voicePromoSeen = prefs[Keys.VOICE_PROMO_SEEN] ?: false,
+                showMicButton = prefs[Keys.SHOW_MIC_BUTTON] ?: true,
+                voiceAutoSend = prefs[Keys.VOICE_AUTO_SEND] ?: false,
+                assistantVoiceFirst = prefs[Keys.ASSISTANT_VOICE_FIRST] ?: false,
+                assistantThinking = prefs[Keys.ASSISTANT_THINKING]
+                    ?.let { runCatching { ThinkingLevel.valueOf(it) }.getOrNull() }
+                    ?: ThinkingLevel.LOW,
+                assistantSpeakReplies = prefs[Keys.ASSISTANT_SPEAK_REPLIES] ?: true,
+                assistantProviderId = prefs[Keys.ASSISTANT_PROVIDER],
+                assistantModel = prefs[Keys.ASSISTANT_MODEL],
+                voiceAutoSendShowInPlus = prefs[Keys.VOICE_AUTO_SEND_SHOW_IN_PLUS] ?: true,
+                voiceAutoSendTimeoutMs = (prefs[Keys.VOICE_AUTO_SEND_TIMEOUT_MS] ?: prefs[Keys.VOICE_AUTO_SEND_TIMEOUT_SECONDS]?.let { it * 1000 } ?: 2000).coerceIn(1000, 5000),
+                liveMode = liveModeFrom(prefs[Keys.LIVE_MODE]),
+                resumeLastChat = prefs[Keys.RESUME_LAST_CHAT] ?: true,
+                startScreen = StartScreen.fromStored(prefs[Keys.START_SCREEN]),
+                chatStart = ChatStartMode.fromStored(prefs[Keys.CHAT_START]),
+                chatSearchCodeChats = prefs[Keys.CHAT_SEARCH_CODE_CHATS] ?: true,
+                codeSearchChatChats = prefs[Keys.CODE_SEARCH_CHAT_CHATS] ?: true,
+                chatKeepThinkingCollapsed = prefs[Keys.CHAT_KEEP_THINKING_COLLAPSED] ?: true,
+                chatRemindersEnabled = prefs[Keys.CHAT_REMINDERS_ENABLED] ?: true,
+                readImageText = prefs[Keys.READ_IMAGE_TEXT] ?: true,
+                rumbleEnabled = prefs[Keys.RUMBLE_ENABLED] ?: true,
+                rumbleStrength = (prefs[Keys.RUMBLE_STRENGTH] ?: RUMBLE_DEFAULT_STRENGTH).coerceIn(0, 100),
+                rumbleSmoothness = (prefs[Keys.RUMBLE_SMOOTHNESS] ?: RUMBLE_DEFAULT_SMOOTHNESS).coerceIn(0, 100),
+                rumbleEngine = prefs[Keys.RUMBLE_ENGINE]?.let { runCatching { RumbleEngine.valueOf(it) }.getOrNull() } ?: RumbleEngine.AUTO,
+                rumbleInChat = prefs[Keys.RUMBLE_IN_CHAT] ?: true,
+                rumbleInCode = prefs[Keys.RUMBLE_IN_CODE] ?: true,
+                rumbleFlow = prefs[Keys.RUMBLE_FLOW] ?: true,
+                rumbleSpacingMs = (prefs[Keys.RUMBLE_SPACING] ?: RUMBLE_DEFAULT_SPACING_MS).coerceIn(RUMBLE_MIN_SPACING_MS, RUMBLE_MAX_SPACING_MS),
+                rumbleSkipOnBatterySaver = prefs[Keys.RUMBLE_BATTERY_SAVER] ?: true,
+                rumbleCues = decodeRumbleCues(prefs[Keys.RUMBLE_CUES]),
+                rumbleCombo = (prefs[Keys.RUMBLE_COMBO] ?: RUMBLE_DEFAULT_COMBO).coerceIn(0, RUMBLE_COMBO_COUNT - 1),
+                chatInstructions = prefs[Keys.CHAT_INSTRUCTIONS].orEmpty(),
+                chatAgents = ChatAgentProfile.decodeList(prefs[Keys.CHAT_AGENTS]),
+                chatImageFrequency = prefs[Keys.CHAT_IMAGE_FREQUENCY]?.let {
+                    runCatching { ImageFrequency.valueOf(it) }.getOrNull()
+                } ?: ImageFrequency.DEFAULT,
+                codeStart = prefs[Keys.CODE_START]?.let { CodeStartMode.fromStored(it) }
+                    ?: if (prefs[Keys.RESUME_LAST_CHAT] ?: true) CodeStartMode.LAST_CODE else CodeStartMode.NEW_CODE,
+                searchDepth = SearchDepth.fromStored(prefs[Keys.SEARCH_DEPTH]),
+                steeringMode = SteeringMode.fromStored(prefs[Keys.STEERING_MODE]),
+                runTipsEnabled = prefs[Keys.RUN_TIPS_ENABLED] ?: true,
+                agentSettingsAccess = AgentSettingsAccess.fromStored(prefs[Keys.AGENT_SETTINGS_ACCESS]),
+                runTipCursor = prefs[Keys.RUN_TIP_CURSOR] ?: 0,
+                chatMemoryEnabled = prefs[Keys.CHAT_MEMORY_ENABLED] ?: true,
+                codeMemoryEnabled = prefs[Keys.CODE_MEMORY_ENABLED] ?: true,
+                chatRecallCodeMemory = prefs[Keys.CHAT_RECALL_CODE_MEMORY] ?: false,
+                codeRecallChatMemory = prefs[Keys.CODE_RECALL_CHAT_MEMORY] ?: false,
+                memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
+                memoryEntryUnlimited = prefs[Keys.MEMORY_ENTRY_UNLIMITED] ?: false,
+                memoryEntryMaxChars = prefs[Keys.MEMORY_ENTRY_MAX_CHARS]?.takeIf { it > 0 } ?: MemoryText.DEFAULT_MAX_ENTRY_CHARS,
+                lastConversationKind = ConversationKind.entries.firstOrNull { it.name == prefs[Keys.LAST_CONVERSATION_KIND] } ?: ConversationKind.CODE,
+                showLiveCode = prefs[Keys.SHOW_LIVE_CODE] ?: true,
+                autoContinueQuestions = prefs[Keys.AUTO_CONTINUE_QUESTIONS] ?: true,
+                showTodoList = prefs[Keys.SHOW_TODO_LIST] ?: true,
+                subagentsEnabled = prefs[Keys.SUBAGENTS_ENABLED] ?: true,
+                storageAccessCards = prefs[Keys.STORAGE_ACCESS_CARDS] ?: true,
+                streamStallTimeoutSeconds = prefs[Keys.STREAM_STALL_TIMEOUT_SECONDS]
+                    ?: com.androidharness.app.agent.StreamRetrier.DEFAULT_STALL_TIMEOUT_SECONDS,
+                streamFileWritesAsText = prefs[Keys.STREAM_FILE_WRITES_AS_TEXT] ?: true,
+                deferTools = prefs[Keys.DEFER_TOOLS] ?: true,
+                componentsOnDemand = prefs[Keys.COMPONENTS_ON_DEMAND] ?: true,
+                bufferedToolCallModels = prefs[Keys.BUFFERED_TOOL_CALL_MODELS] ?: emptySet(),
+                fileBlockDeclinedModels = prefs[Keys.FILE_BLOCK_DECLINED_MODELS] ?: emptySet(),
+                learnedContextLimits = decodeContextLimits(prefs[Keys.LEARNED_CONTEXT_LIMITS]),
+                lastActiveSessionId = prefs[Keys.LAST_ACTIVE_SESSION],
+                repoMapEnabled = prefs[Keys.REPO_MAP_ENABLED] ?: true,
+                localModelAgentContext = prefs[Keys.LOCAL_MODEL_AGENT_CONTEXT] ?: false,
+                localModelExperimental = prefs[Keys.LOCAL_MODEL_EXPERIMENTAL] ?: false,
+                cavemanInstalled = prefs[Keys.CAVEMAN_INSTALLED] ?: false,
+                cavemanIntensity = prefs[Keys.CAVEMAN_INTENSITY]?.let {
+                    runCatching { com.androidharness.app.caveman.CavemanIntensity.valueOf(it) }.getOrNull()
+                } ?: com.androidharness.app.caveman.CavemanIntensity.OFF,
+                cavemanWenyan = prefs[Keys.CAVEMAN_WENYAN] ?: false,
+                debugConsoleEnabled = prefs[Keys.DEBUG_CONSOLE_ENABLED] ?: false,
+                debugConsoleBodies = prefs[Keys.DEBUG_CONSOLE_BODIES] ?: false,
+                debugConsolePersist = prefs[Keys.DEBUG_CONSOLE_PERSIST] ?: false,
+                debugConsoleConsent = prefs[Keys.DEBUG_CONSOLE_CONSENT] ?: false,
+                )
+        }
+        .distinctUntilChanged().onEach { latest = it }
+
     val settings: Flow<AppSettings> = decodedSettings.shareIn(settingsScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     suspend fun restorePortable(s: AppSettings) {

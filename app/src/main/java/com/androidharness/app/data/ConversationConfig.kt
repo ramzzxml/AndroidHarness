@@ -36,6 +36,29 @@ data class ConversationConfig(
 ) {
     val isChat: Boolean get() = kind == ConversationKind.CHAT
 
+    /** Stable equals/hashCode on decoded config: repeated emissions of the same session JSON
+     * must not invalidate remember() keys across ChatScreen's derived maps. */
+    override fun equals(other: Any?): Boolean = other is ConversationConfig &&
+        kind == other.kind && toolsEnabled == other.toolsEnabled && selectedTools == other.selectedTools &&
+        sourceChatId == other.sourceChatId && draftText == other.draftText &&
+        instructions == other.instructions && personalizationEnabled == other.personalizationEnabled &&
+        imageFrequency == other.imageFrequency && useGlobalInstructions == other.useGlobalInstructions &&
+        agent == other.agent
+
+    override fun hashCode(): Int {
+        var h = kind.hashCode()
+        h = 31 * h + toolsEnabled.hashCode()
+        h = 31 * h + selectedTools.hashCode()
+        h = 31 * h + (sourceChatId?.hashCode() ?: 0)
+        h = 31 * h + draftText.hashCode()
+        h = 31 * h + instructions.hashCode()
+        h = 31 * h + personalizationEnabled.hashCode()
+        h = 31 * h + imageFrequency.hashCode()
+        h = 31 * h + useGlobalInstructions.hashCode()
+        h = 31 * h + (agent?.hashCode() ?: 0)
+        return h
+    }
+
     fun effectiveInstructions(global: String): String =
         if (!isChat || !personalizationEnabled) "" else
             (if (useGlobalInstructions) global else instructions).trim().take(MAX_INSTRUCTIONS_CHARS)
