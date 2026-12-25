@@ -60,6 +60,12 @@ class WorkspaceManager(
     /** Projects the user created. Adding a workspace never adds one. */
     val workProjects: Flow<List<WorkProjectEntity>> = dao.workProjectsFlow()
 
+    /**
+     * FileFs / SafFs / SshFs per project: building one walks the URI tree.
+     * Reuse the instance across chats that share a project.
+     */
+    private val fsCache = mutableMapOf<String, WorkspaceFs>()
+
     fun workProjectForChat(sessionId: String?): Flow<WorkProjectEntity?> = if (sessionId == null) flowOf(null)
         else combine(dao.sessionFlow(sessionId), workProjects) { saved, list ->
             list.firstOrNull { it.id == saved?.workProjectId }
@@ -241,21 +247,23 @@ class WorkspaceManager(
         return project
     }
 
-    fun fsFor(project: ProjectEntity): WorkspaceFs = when {
-        project.kind == KIND_SSH -> SshFs(requireNotNull(sshConnections),
-            kotlinx.serialization.json.Json.decodeFromString<SshLocation>(requireNotNull(project.uri)))
-        project.kind == KIND_SAF && project.uri != null -> {
-            val treeUri = project.uri.toUri()
-            val real = writablePickedFolder(treeUri)
-            if (real != null) {
-                FileFs(real)
-            } else {
-                SafFs(context, treeUri)
+    fun fsFor(project: ProjectEntity): WorkspaceFs = fsCache.getOrPut(project.id) {
+        when {
+            project.kind == KIND_SSH -> SshFs(requireNotNull(sshConnections),
+                kotlinx.serialization.json.Json.decodeFromString<SshLocation>(requireNotNull(project.uri)))
+            project.kind == KIND_SAF && project.uri != null -> {
+                val treeUri = project.uri.toUri()
+                val real = writablePickedFolder(treeUri)
+                if (real != null) {
+                    FileFs(real)
+                } else {
+                    SafFs(context, treeUri)
+                }
             }
+            project.kind == KIND_SHELL && project.uri != null ->
+                FileFs(java.io.File(project.uri))
+            else -> FileFs(appPrivateRoot)
         }
-        project.kind == KIND_SHELL && project.uri != null ->
-            FileFs(java.io.File(project.uri))
-        else -> FileFs(appPrivateRoot)
     }
 
     suspend fun addSafProject(treeUri: Uri, activate: Boolean = true): ProjectEntity {

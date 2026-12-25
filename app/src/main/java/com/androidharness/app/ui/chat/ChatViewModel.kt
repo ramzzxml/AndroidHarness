@@ -481,7 +481,7 @@ class ChatViewModel(
             sessionIdFlow.flatMapLatest(c.chatModels::observe).collect(::applyModelState)
         }
         viewModelScope.launch {
-            c.providers.catalogs.collect { catalogs ->
+            c.providers.catalogs.distinctUntilChanged().collect { catalogs ->
                 _state.update { it.copy(catalogs = catalogs) }
             }
         }
@@ -490,8 +490,14 @@ class ChatViewModel(
                 state.activeProvider?.takeIf { state.modelSelectionReady }
                     ?.let { it.copy(model = state.effectiveModel ?: it.model) }
             }.distinctUntilChanged().collect { selected ->
-                if (selected != null) launch { c.providers.refreshCatalog(selected.id, automatic = true) }
-                if (selected != null) launch { probeServerContext(selected) }
+                if (selected != null) {
+                    val st = _state.value
+                    val realContent = st.currentTurnId != null || st.messages.isNotEmpty()
+                    if (realContent) {
+                        launch { c.providers.refreshCatalog(selected.id, automatic = true) }
+                        launch { probeServerContext(selected) }
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -512,42 +518,40 @@ class ChatViewModel(
         }
 
         viewModelScope.launch {
-            // "+N −M" chips: per-file edit stats for the bound session.
+            // "+N −M" chips + usage stats for the bound session; one collector instead of three.
             sessionIdFlow.flatMapLatest { sid ->
                 if (sid == null) flowOf(emptyList())
-                else c.sessions.fileEditsFor(sid)
-            }.collect { edits ->
+                else combine(
+                    c.sessions.fileEditsFor(sid),
+                    c.sessions.usageEventsFor(sid),
+                    c.sessions.usageByModelFor(sid)
+                ) { edits, events, modelUsage ->
+                    Triple(
+                        edits.groupBy { e -> e.turnId },
+                        events.filter { row -> row.turnId != null }.groupBy { row -> row.turnId!! },
+                        modelUsage
+                    )
+                }
+            }.collect { (editsByTurn, turnCacheUsage, sessionModelUsage) ->
                 _state.update {
-                    it.copy(fileEditsByTurn = edits.groupBy { e -> e.turnId })
+                    it.copy(fileEditsByTurn = editsByTurn, turnCacheUsage = turnCacheUsage,
+                        sessionModelUsage = sessionModelUsage)
                 }
             }
         }
         viewModelScope.launch {
-            sessionIdFlow.flatMapLatest { sid ->
-                if (sid == null) flowOf(emptyList()) else c.sessions.usageEventsFor(sid)
-            }.collect { events ->
-                _state.update { it.copy(turnCacheUsage = events.filter { row -> row.turnId != null }.groupBy { row -> row.turnId!! }) }
-            }
-        }
-        viewModelScope.launch {
-            // Exact per-model usage breakdown for this chat session.
-            sessionIdFlow.flatMapLatest { sid ->
-                if (sid == null) flowOf(emptyList())
-                else c.sessions.usageByModelFor(sid)
-            }.collect { modelUsage ->
-                _state.update { it.copy(sessionModelUsage = modelUsage) }
-            }
-        }
-        viewModelScope.launch {
-            c.snippets.snippets.collect { snippets ->
+            c.snippets.snippets.distinctUntilChanged().collect { snippets ->
                 _state.update { it.copy(snippets = snippets) }
             }
         }
         viewModelScope.launch {
-            c.settings.settings.collect {
-                _state.update { st -> st.copy(showLiveCode = it.showLiveCode, showTodoList = it.showTodoList,
-                    streamStallTimeoutSeconds = it.streamStallTimeoutSeconds, readImageText = it.readImageText) }
-            }
+            c.settings.settings
+                .map { s -> s.showLiveCode to s.showTodoList to s.streamStallTimeoutSeconds to s.readImageText }
+                .distinctUntilChanged()
+                .collect { (live, todo, stall, readImg) ->
+                    _state.update { it.copy(showLiveCode = live, showTodoList = todo,
+                        streamStallTimeoutSeconds = stall, readImageText = readImg) }
+                }
         }
         viewModelScope.launch {
             activeWorkspace.collect { project ->
@@ -571,12 +575,12 @@ class ChatViewModel(
                 }
         }
         viewModelScope.launch {
-            c.linuxEnv.state.collect { envState ->
+            c.linuxEnv.state.distinctUntilChanged().collect { envState ->
                 _state.update { it.copy(envState = envState).withCurrentAction() }
             }
         }
         viewModelScope.launch {
-            c.shizuku.state.collect { s ->
+            c.shizuku.state.distinctUntilChanged().collect { s ->
                 _state.update { it.copy(shizukuState = s) }
             }
         }

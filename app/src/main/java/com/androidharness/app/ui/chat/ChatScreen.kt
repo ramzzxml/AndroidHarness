@@ -1810,45 +1810,45 @@ private fun ChatScreenContent(
                     map
                 }
                 // Every model that answered in a turn, in order, so a fallback mid-turn shows both.
-                val turnModels = remember(state.messages) {
+                val turnModels = derivedStateOf {
                     state.messages.filter { it.turnId != null && it.role == Role.ASSISTANT }
                         .groupBy { it.turnId!! }
                         .mapValues { (_, messages) -> messages.mapNotNull { m ->
                             m.generation.model?.let { com.androidharness.app.core.ChatExperience.modelLabel(it) ?: it }
                         }.distinct() }
-                }
-                val turnSpeeds = remember(state.messages) {
+                }.value
+                val turnSpeeds = derivedStateOf {
                     state.messages.filter { it.turnId != null }
                         .groupBy { it.turnId!! }
                         .mapValues { (_, messages) -> turnTokensPerSecond(messages) }
-                }
+                }.value
                 val turnActivities = remember(state.messages) {
                     completedTurnActivities(state.messages)
                 }
                 // Code feed: runs of read-only steps fold into one explore card while a turn works.
-                val codePlan = remember(state.messages, state.conversation.isChat) {
+                val codePlan = derivedStateOf {
                     if (state.conversation.isChat) com.androidharness.app.agent.CodeActivityGroups.Plan.EMPTY
                     else com.androidharness.app.agent.CodeActivityGroups.plan(state.messages)
-                }
+                }.value
                 val chatTurns = remember(state.messages, state.conversation.isChat) {
                     if (state.conversation.isChat) state.messages.groupBy { it.turnId } else emptyMap()
                 }
                 // The answer places past chat cards itself with a chats block. When it found chats
                 // and placed none, the ones it settled on go under the finished answer, so cards
                 // never pop in while it is still searching.
-                val turnHistory = remember(state.messages) {
+                val turnHistory = derivedStateOf {
                     state.messages.filter { it.turnId != null }.groupBy { it.turnId!! }
                         .mapValues { (_, messages) ->
                             val answer = messages.lastOrNull { it.role == Role.ASSISTANT && it.text.isNotBlank() }?.text.orEmpty()
                             com.androidharness.app.core.ChatHistoryPresentation.fallback(messages, answer)
                         }
                         .filterValues { it.isNotEmpty() }
-                }
-                val turnVerification = remember(state.messages) {
+                }.value
+                val turnVerification = derivedStateOf {
                     state.messages.filter { it.turnId != null }.groupBy { it.turnId }
                         .mapValues { (_, messages) -> com.androidharness.app.agent.VerificationEvidence.collect(messages) }
-                }
-                val skillUsedByMessage = remember(state.messages) {
+                }.value
+                val skillUsedByMessage = derivedStateOf {
                     val map = HashMap<String, List<String>>()
                     for (m in state.messages) {
                         if (m.role == Role.ASSISTANT && m.id != null) {
@@ -1867,7 +1867,7 @@ private fun ChatScreenContent(
                         }
                     }
                     map
-                }
+                }.value
 
                 // "Speak every reply" reads each assistant block as it lands,
                 // including progress commentary between tool calls, not just

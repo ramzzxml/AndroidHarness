@@ -112,9 +112,10 @@ fun AppNav(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val sessions by container.sessions.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
-    // Decoding a session's conversation JSON is a full parse; the sidebar, section motion and
-    // filters used to redo it for every session on every recomposition, which made switching lag.
-    val sessionKinds = remember(sessions) {
+    // Decoding a session's conversation JSON is a full parse; only re-decode sessions whose
+    // id/updatedAt actually changed since the last emission.
+    val sessionKey = sessions.map { it.id to it.updatedAt }
+    val sessionKinds = remember(sessionKey) {
         sessions.associate { it.id to com.androidharness.app.data.ConversationConfig.decode(it.conversationJson).kind }
     }
     // Nullable gate: the synthetic AppSettings() default (onboardingDone=false)
@@ -289,7 +290,7 @@ fun AppNav(container: AppContainer) {
 
     var actionsSession by remember { mutableStateOf<SessionEntity?>(null) }
     var viewingSavedAnswer by remember { mutableStateOf<com.androidharness.app.data.db.SavedAnswerRow?>(null) }
-    val savedAnswerRows by remember { container.sessions.savedAnswers() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val savedAnswerRows by remember { container.sessions.savedAnswers().distinctUntilChanged() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var renamingSession by remember { mutableStateOf<SessionEntity?>(null) }
     var renamingProject by remember { mutableStateOf<com.androidharness.app.data.db.WorkProjectEntity?>(null) }
     var deletingProject by remember { mutableStateOf<com.androidharness.app.data.db.WorkProjectEntity?>(null) }
