@@ -48,14 +48,24 @@ data class ConversationConfig(
         /** Large enough for a full house style guide, bounded to protect the prompt budget. */
         const val MAX_INSTRUCTIONS_CHARS = 50_000
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-        fun decode(value: String?): ConversationConfig = if (value == null) ConversationConfig() else
-            runCatching {
+        // Decoded per session on every sessions emission (sidebar, section switch); the raw
+        // strings repeat, so a small LRU keeps composition off the JSON parser.
+        private val decodeCache = object : LinkedHashMap<String, ConversationConfig>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ConversationConfig>?) = size > 64
+        }
+        fun decode(value: String?): ConversationConfig {
+            if (value == null) return ConversationConfig()
+            synchronized(decodeCache) { decodeCache[value]?.let { return it } }
+            val config = runCatching {
                 val fields = json.parseToJsonElement(value).jsonObject
                 require("kind" in fields)
                 json.decodeFromJsonElement<ConversationConfig>(fields).also { config -> config.agent?.validated() }
             }
                 // Unknown or damaged configuration must never unlock coding tools.
                 .getOrElse { ConversationConfig(kind = ConversationKind.CHAT) }
+            synchronized(decodeCache) { decodeCache[value] = config }
+            return config
+        }
         fun encode(value: ConversationConfig): String = json.encodeToString(value)
     }
 }

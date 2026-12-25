@@ -40,7 +40,7 @@ data class SessionEntity(
 )
 
 @kotlinx.serialization.Serializable
-@Entity(tableName = "messages", indices = [Index("sessionId")])
+@Entity(tableName = "messages", indices = [Index("sessionId"), Index(value = ["sessionId", "createdAt"])])
 data class MessageEntity(
     @PrimaryKey val id: String,
     val sessionId: String,
@@ -910,13 +910,18 @@ interface HarnessDao {
         ChatAnswerVersionEntity::class,
         SavedAnswerEntity::class,
     ],
-    version = 29,
+    version = 30,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): HarnessDao
 
     companion object {
+        val MIGRATION_29_30 = object : androidx.room.migration.Migration(29, 30) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_messages_sessionId_createdAt ON messages(sessionId, createdAt)")
+            }
+        }
         val MIGRATION_28_29 = object : androidx.room.migration.Migration(28, 29) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE memories ADD COLUMN triggerOnly INTEGER NOT NULL DEFAULT 0")

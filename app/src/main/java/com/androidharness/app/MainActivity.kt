@@ -252,9 +252,7 @@ class MainActivity : AppCompatActivity() {
         container.dhizuku.refresh()
         promptShownThisResume = false
         if (isUnlocked && lastPausedTimestamp > 0L) {
-            val settings = runCatching {
-                kotlinx.coroutines.runBlocking { container.settings.settings.first() }
-            }.getOrNull()
+            val settings = container.settings.latest
             if (settings != null && settings.biometricLockEnabled) {
                 val timeoutMillis = settings.biometricLockTimeoutMinutes * 60 * 1000L
                 val elapsed = System.currentTimeMillis() - lastPausedTimestamp

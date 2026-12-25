@@ -10,8 +10,15 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.androidharness.app.agent.PermissionMode
 import com.androidharness.app.agent.ThinkingLevel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 
 val Context.settingsStore by preferencesDataStore(name = "settings")
 
@@ -313,6 +320,11 @@ data class VoiceSelection(
 )
 
 class SettingsRepository(private val context: Context) {
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Last decoded settings, readable from hot paths without suspending on DataStore. */
+    @Volatile var latest: AppSettings? = null
+        private set
+
     suspend fun setFallbackPolicy(policy: com.androidharness.app.llm.FallbackPolicy) {
         val encoded = com.androidharness.app.llm.FallbackPolicy.encode(policy)
         context.settingsStore.edit { it[Keys.FALLBACK_POLICY] = encoded }
@@ -527,7 +539,7 @@ class SettingsRepository(private val context: Context) {
         context.settingsStore.edit { it[Keys.DONATION_NOTICE_DISMISSED] = dismissed }
     }
 
-    val settings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
+    private val decodedSettings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
         AppSettings(
             permissionMode = prefs[Keys.PERMISSION_MODE]
                 ?.let { runCatching { PermissionMode.valueOf(it) }.getOrNull() }
@@ -704,7 +716,14 @@ class SettingsRepository(private val context: Context) {
             debugConsolePersist = prefs[Keys.DEBUG_CONSOLE_PERSIST] ?: false,
             debugConsoleConsent = prefs[Keys.DEBUG_CONSOLE_CONSENT] ?: false,
         )
-    }
+    }.distinctUntilChanged().onEach { latest = it }
+
+    /**
+     * One shared decode for every collector: dozens of screens observe settings, and each
+     * cold collect re-parsed the whole map (JSON sections, palettes, canvas) on its collector
+     * dispatcher. WhileSubscribed restarts the upstream 5s after the last collector leaves.
+     */
+    val settings: Flow<AppSettings> = decodedSettings.shareIn(settingsScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     suspend fun restorePortable(s: AppSettings) {
         context.settingsStore.edit { p ->
