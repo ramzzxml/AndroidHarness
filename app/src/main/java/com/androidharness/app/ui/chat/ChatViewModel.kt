@@ -290,6 +290,17 @@ data class ChatUiState(
 }
 
 /**
+ * The handful of settings the chat screen mirrors, compared as a whole so an unrelated
+ * preference change (theme, provider, memory) does not rewrite ChatUiState.
+ */
+private data class ChatSettingSlice(
+    val showLiveCode: Boolean,
+    val showTodoList: Boolean,
+    val streamStallTimeoutSeconds: Int,
+    val readImageText: Boolean,
+)
+
+/**
  * Renders one chat session. The agent run itself lives in [RunManager][com.androidharness.app.agent.RunManager]
  * on an app-wide scope, so minimizing or navigating away no longer kills it;
  * this ViewModel mirrors DB + live-run state into [ChatUiState] for the UI.
@@ -520,7 +531,7 @@ class ChatViewModel(
         viewModelScope.launch {
             // "+N −M" chips + usage stats for the bound session; one collector instead of three.
             sessionIdFlow.flatMapLatest { sid ->
-                if (sid == null) flowOf(emptyList())
+                if (sid == null) flowOf<Triple<Map<String, List<com.androidharness.app.data.db.FileEditEntity>>, Map<String, List<com.androidharness.app.data.db.UsageEventEntity>>, List<com.androidharness.app.data.db.ModelUsagePojo>>>(Triple(emptyMap(), emptyMap(), emptyList()))
                 else combine(
                     c.sessions.fileEditsFor(sid),
                     c.sessions.usageEventsFor(sid),
@@ -532,7 +543,8 @@ class ChatViewModel(
                         modelUsage
                     )
                 }
-            }.collect { (editsByTurn, turnCacheUsage, sessionModelUsage) ->
+            }.collect { tuple ->
+                val (editsByTurn, turnCacheUsage, sessionModelUsage) = tuple
                 _state.update {
                     it.copy(fileEditsByTurn = editsByTurn, turnCacheUsage = turnCacheUsage,
                         sessionModelUsage = sessionModelUsage)
@@ -546,11 +558,11 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             c.settings.settings
-                .map { s -> s.showLiveCode to s.showTodoList to s.streamStallTimeoutSeconds to s.readImageText }
+                .map { s -> ChatSettingSlice(s.showLiveCode, s.showTodoList, s.streamStallTimeoutSeconds, s.readImageText) }
                 .distinctUntilChanged()
-                .collect { (live, todo, stall, readImg) ->
-                    _state.update { it.copy(showLiveCode = live, showTodoList = todo,
-                        streamStallTimeoutSeconds = stall, readImageText = readImg) }
+                .collect { slice ->
+                    _state.update { it.copy(showLiveCode = slice.showLiveCode, showTodoList = slice.showTodoList,
+                        streamStallTimeoutSeconds = slice.streamStallTimeoutSeconds, readImageText = slice.readImageText) }
                 }
         }
         viewModelScope.launch {
@@ -575,12 +587,12 @@ class ChatViewModel(
                 }
         }
         viewModelScope.launch {
-            c.linuxEnv.state.distinctUntilChanged().collect { envState ->
+            c.linuxEnv.state.collect { envState ->
                 _state.update { it.copy(envState = envState).withCurrentAction() }
             }
         }
         viewModelScope.launch {
-            c.shizuku.state.distinctUntilChanged().collect { s ->
+            c.shizuku.state.collect { s ->
                 _state.update { it.copy(shizukuState = s) }
             }
         }

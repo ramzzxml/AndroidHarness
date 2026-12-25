@@ -290,7 +290,7 @@ fun AppNav(container: AppContainer) {
 
     var actionsSession by remember { mutableStateOf<SessionEntity?>(null) }
     var viewingSavedAnswer by remember { mutableStateOf<com.androidharness.app.data.db.SavedAnswerRow?>(null) }
-    val savedAnswerRows by remember { container.sessions.savedAnswers().distinctUntilChanged() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val savedAnswerRows by remember { container.sessions.savedAnswers() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var renamingSession by remember { mutableStateOf<SessionEntity?>(null) }
     var renamingProject by remember { mutableStateOf<com.androidharness.app.data.db.WorkProjectEntity?>(null) }
     var deletingProject by remember { mutableStateOf<com.androidharness.app.data.db.WorkProjectEntity?>(null) }
